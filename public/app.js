@@ -1,0 +1,279 @@
+import * as pdfjs from "./vendor/pdf.min.mjs";
+import { parseStatement } from "./parser.js";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, classify, periodFor, profitAndLoss, mergeStatement, suggestRules } from "./rules.js";
+
+pdfjs.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
+
+const KEY = "accounting-v1";
+const $ = (id) => document.getElementById(id);
+const state = { transactions: [], rules: [], startDay: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+const money = (pence) => (pence / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" });
+const day = (date) => date.split("-").reverse().join("/");
+
+// All statement text goes in through textContent, never as HTML.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function fillChoices(select, placeholder) {
+  select.append(el("option", { value: "", textContent: placeholder }), el("option", { value: "personal|", textContent: "Personal" }));
+  select.append(el("optgroup", { label: "Home" },
+    el("option", { value: "household|", textContent: "Household bill" }),
+    el("option", { value: "phone|", textContent: "Phone or internet bill" })));
+  for (const [label, list] of [["Business income", INCOME_CATEGORIES], ["Business expense", EXPENSE_CATEGORIES]]) {
+    select.append(el("optgroup", { label }, ...list.map((c) => el("option", { value: `business|${c}`, textContent: c }))));
+  }
+  return select;
+}
+
+const toChoice = (value) => {
+  const [type, category] = value.split("|");
+  return { type, category };
+};
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  render();
+}
+
+async function readPdf(file) {
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false });
+  const doc = await task.promise;
+  const items = [];
+  for (let page = 1; page <= doc.numPages; page++) {
+    const content = await (await doc.getPage(page)).getTextContent();
+    for (const i of content.items) items.push({ str: i.str, x: i.transform[4], y: i.transform[5], width: i.width, page });
+  }
+  await task.destroy();
+  return items;
+}
+
+$("file").addEventListener("change", async (event) => {
+  const messages = [];
+  for (const file of event.target.files) {
+    $("status").textContent = `Reading ${file.name}…`;
+    try {
+      const items = await readPdf(file);
+      const rows = parseStatement(items);
+      if (!rows.length) {
+        messages.push(items.some((i) => i.str.trim())
+          ? `${file.name}: no transactions recognised. This bank's layout needs adding.`
+          : `${file.name}: this PDF is a scanned image with no text, which is not supported yet.`);
+        continue;
+      }
+      const result = mergeStatement(state.transactions, rows.map((r) => ({ ...r, id: crypto.randomUUID(), file: file.name })));
+      state.transactions = result.transactions;
+      const doubtful = rows.filter((r) => r.check === false || r.guessed).length;
+      messages.push(`${file.name}: added ${result.added}` +
+        (result.skipped ? `, skipped ${result.skipped} already loaded` : "") +
+        (doubtful ? `. Check the ${doubtful} highlighted rows against your statement` : "") + ".");
+    } catch (error) {
+      messages.push(`${file.name}: could not be read (${error.name === "PasswordException" ? "it is password protected" : error.message}).`);
+    }
+  }
+  event.target.value = "";
+  $("status").textContent = messages.join(" ");
+  save();
+});
+
+fillChoices($("rule-choice"), "Sort as…").required = true;
+
+$("rule-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const contains = $("rule-contains").value.trim();
+  if (!contains) return;
+  state.rules.push({ contains, direction: $("rule-direction").value, ...toChoice($("rule-choice").value) });
+  event.target.reset();
+  save();
+});
+
+for (const tab of document.querySelectorAll("[data-tab]")) {
+  tab.addEventListener("click", () => {
+    for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-pressed", String(other === tab));
+    for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+  });
+}
+
+$("only-unsorted").addEventListener("change", render);
+$("period").addEventListener("change", renderReport);
+$("start-day").addEventListener("change", (event) => {
+  state.startDay = Math.min(31, Math.max(1, Math.round(Number(event.target.value)) || 1));
+  save();
+});
+$("clear").addEventListener("click", () => {
+  if (!confirm("Delete every transaction and rule stored in this browser?")) return;
+  localStorage.removeItem(KEY);
+  location.reload();
+});
+
+function renderRules() {
+  $("rules").replaceChildren(...state.rules.map((rule, index) => {
+    const remove = el("button", { type: "button", textContent: "Remove" });
+    remove.onclick = () => { state.rules.splice(index, 1); save(); };
+    const direction = { in: " (money in)", out: " (money out)" }[rule.direction] || "";
+    return el("li", {}, `"${rule.contains}"${direction} → ${{ personal: "Personal", household: "Household bill", phone: "Phone or internet bill" }[rule.type] || rule.category} `, remove);
+  }));
+}
+
+const toRule = ({ contains, direction }, choice) => ({ contains, direction, ...choice });
+
+function renderSuggestions() {
+  const suggestions = suggestRules(state.transactions, state.rules, state.ignored);
+  $("add-all").disabled = !suggestions.some((s) => s.type);
+  $("suggestion-count").textContent = suggestions.length || "";
+  if (!suggestions.length) {
+    const text = state.transactions.length ? "Nothing left to suggest." : "Add a statement to get suggestions.";
+    return $("suggestions").replaceChildren(el("tr", {}, el("td", { colSpan: 5, textContent: text })));
+  }
+  $("suggestions").replaceChildren(...suggestions.map((s) => {
+    const select = fillChoices(el("select", { ariaLabel: `Sort ${s.contains} as` }), "You choose…");
+    select.value = s.type ? `${s.type}|${s.category}` : "";
+    const add = el("button", { type: "button", textContent: "Add rule", disabled: !select.value });
+    add.onclick = () => { state.rules.push(toRule(s, toChoice(select.value))); save(); };
+    select.onchange = () => { add.disabled = !select.value; };
+    const ignore = el("button", { type: "button", textContent: "Ignore" });
+    ignore.onclick = () => { state.ignored = [...(state.ignored || []), s.key]; save(); };
+    return el("tr", {},
+      el("td", {}, `${s.contains}${s.direction === "in" ? " (money in)" : ""}`, el("br"), el("small", { textContent: s.reason })),
+      el("td", { className: "num", textContent: s.count }),
+      el("td", { className: "num", textContent: money(s.total) }),
+      el("td", {}, select),
+      el("td", { className: "actions" }, add, " ", ignore));
+  }));
+}
+
+$("add-all").addEventListener("click", () => {
+  const ready = suggestRules(state.transactions, state.rules, state.ignored).filter((s) => s.type);
+  state.rules.push(...ready.map((s) => toRule(s, { type: s.type, category: s.category })));
+  save();
+});
+
+function renderTransactions() {
+  const only = $("only-unsorted").checked;
+  const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date));
+  $("transactions").replaceChildren(...rows.flatMap((tx) => {
+    const result = classify(tx, state.rules);
+    if (only && result.type !== "unsorted") return [];
+    const select = fillChoices(el("select", { ariaLabel: `Sort ${tx.description}` }), "Unsorted");
+    select.value = result.type === "unsorted" ? "" : `${result.type}|${result.category}`;
+    select.onchange = () => { tx.manual = select.value ? toChoice(select.value) : null; save(); };
+    const rule = el("button", { type: "button", textContent: "Make rule" });
+    rule.onclick = () => {
+      $("rule-contains").value = tx.description;
+      $("rule-direction").value = tx.amount < 0 ? "out" : "in";
+      $("rule-choice").value = select.value;
+      $("rule-contains").focus();
+    };
+    const flip = el("button", { type: "button", textContent: "Swap in/out" });
+    flip.onclick = () => { tx.amount = -tx.amount; tx.check = null; tx.guessed = false; save(); };
+    const doubtful = tx.check === false || tx.guessed;
+    return el("tr", { className: doubtful ? "doubtful" : result.type },
+      el("td", { textContent: day(tx.date) }),
+      el("td", { textContent: tx.description }),
+      el("td", { className: tx.amount > 0 ? "num in" : "num", textContent: money(tx.amount) }),
+      el("td", {}, select, result.source === "rule" ? el("small", { textContent: " by rule" }) : ""),
+      el("td", { className: "actions" }, rule, " ", flip));
+  }));
+}
+
+function renderPeriods() {
+  const periods = new Map(state.transactions.map((t) => {
+    const p = periodFor(t.date, state.startDay);
+    return [p.start, p];
+  }));
+  const current = $("period").value;
+  const options = [...periods.values()].sort((a, b) => b.start.localeCompare(a.start))
+    .map((p) => el("option", { value: `${p.start}|${p.end}`, textContent: `${day(p.start)} to ${day(p.end)}` }));
+  $("period").replaceChildren(...options);
+  if (options.some((o) => o.value === current)) $("period").value = current;
+}
+
+function selectedReport() {
+  const [start, end] = $("period").value.split("|");
+  return start ? { start, end, ...profitAndLoss(state.transactions, state.rules, { start, end }, state.home) } : null;
+}
+
+const HOME_FIELDS = { "rooms-used": "roomsUsed", "rooms-total": "roomsTotal", "time-percent": "timePercent", "phone-percent": "phonePercent" };
+
+function renderHome(report) {
+  const home = state.home || {};
+  for (const [id, key] of Object.entries(HOME_FIELDS)) $(id).value = home[key] ?? (key === "timePercent" ? 100 : "");
+  for (const radio of document.getElementsByName("method")) radio.checked = radio.value === (home.method || "rooms");
+  $("hours").disabled = !report;
+  $("hours").value = (report && home.hours?.[report.start]) ?? "";
+  if (!report) return $("comparison").replaceChildren("Add a statement to compare the two methods.");
+  const { bills, rooms, flat } = report.home;
+  let verdict = "Both methods give the same amount for this period.";
+  if (rooms > flat) verdict = `The share of bills is ${money(rooms - flat)} higher for this period.`;
+  if (flat > rooms) verdict = `The flat rate is ${money(flat - rooms)} higher for this period.`;
+  const missing = [!home.roomsTotal && "your rooms", home.hours?.[report.start] === undefined && "your hours"].filter(Boolean);
+  if (missing.length) verdict = `Enter ${missing.join(" and ")} to compare the two methods.`;
+  $("comparison").replaceChildren(
+    el("p", { textContent: `Household bills this period: ${money(bills)}. Share of bills: ${money(rooms)}. Flat rate: ${money(flat)}.` }),
+    el("p", { textContent: verdict }));
+}
+
+for (const [id, key] of Object.entries(HOME_FIELDS)) {
+  $(id).addEventListener("change", (event) => {
+    state.home = { ...state.home, [key]: event.target.value === "" ? undefined : Number(event.target.value) };
+    save();
+  });
+}
+for (const radio of document.getElementsByName("method")) {
+  radio.addEventListener("change", () => { state.home = { ...state.home, method: radio.value }; save(); });
+}
+$("hours").addEventListener("change", (event) => {
+  const [start] = $("period").value.split("|");
+  const hours = { ...state.home?.hours };
+  if (event.target.value === "") delete hours[start];
+  else hours[start] = Number(event.target.value);
+  state.home = { ...state.home, hours };
+  save();
+});
+
+function renderReport() {
+  const report = selectedReport();
+  renderHome(report);
+  $("export").disabled = !report;
+  $("tile-income").textContent = report ? money(report.totalIncome) : "–";
+  $("tile-expenses").textContent = report ? money(report.totalExpenses) : "–";
+  $("tile-profit").textContent = report ? money(report.profit) : "–";
+  $("tile-unsorted").textContent = report ? report.unsorted : "–";
+  if (!report) return $("report").replaceChildren("Add a statement to see your figures.");
+  const line = (label, value, className = "") => el("tr", { className }, el("td", { textContent: label }), el("td", { className: "num", textContent: money(value) }));
+  const table = el("table", { className: "report" },
+    ...Object.entries(report.income).map(([k, v]) => line(k, v)),
+    line("Total income", report.totalIncome, "total"),
+    ...Object.entries(report.expenses).map(([k, v]) => line(k, v)),
+    line("Total expenses", report.totalExpenses, "total"),
+    line("Profit or loss", report.profit, "total"));
+  const warning = report.unsorted ? el("p", { className: "warning", textContent: `Still unsorted and not counted in this period: ${report.unsorted}.` }) : "";
+  $("report").replaceChildren(warning, table);
+}
+
+$("export").addEventListener("click", () => {
+  const report = selectedReport();
+  const pounds = (p) => (p / 100).toFixed(2);
+  const rows = [["Period", `${day(report.start)} to ${day(report.end)}`], [], ["Section", "Category", "Amount (GBP)"],
+    ...Object.entries(report.income).map(([k, v]) => ["Income", k, pounds(v)]),
+    ...Object.entries(report.expenses).map(([k, v]) => ["Expense", k, pounds(v)]),
+    ["Total", "Income", pounds(report.totalIncome)], ["Total", "Expenses", pounds(report.totalExpenses)], ["Total", "Profit or loss", pounds(report.profit)]];
+  // Every cell is one of our own labels or figures, never statement text.
+  const csv = rows.map((r) => r.join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  el("a", { href: url, download: `profit-and-loss-${report.start}.csv` }).click();
+  URL.revokeObjectURL(url);
+});
+
+function render() {
+  $("start-day").value = state.startDay;
+  renderRules();
+  renderSuggestions();
+  renderTransactions();
+  renderPeriods();
+  renderReport();
+}
+
+render();

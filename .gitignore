@@ -1,0 +1,12 @@
+node_modules/
+# Bank data must never be committed
+statements/
+*.pdf
+*.csv
+*.ofx
+.cloudflare/
+.claude/
+plan*.txt
+.wrangler/
+.env*
+.dev.vars*

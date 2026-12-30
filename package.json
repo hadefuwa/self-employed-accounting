@@ -1,0 +1,14 @@
+{
+  "name": "self-employed-accounting",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node test/serve.js",
+    "test": "node --test test/parser.test.js",
+    "deploy": "cf deploy ./public"
+  },
+  "devDependencies": {
+    "cf": "^1.4.0",
+    "pdfjs-dist": "^6.5.438"
+  }
+}

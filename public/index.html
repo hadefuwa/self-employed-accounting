@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monthly profit and loss</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <div>
+        <h1>Monthly profit and loss</h1>
+        <p>Sort your bank payments and get your figures for Universal Credit.</p>
+      </div>
+      <span class="badge">Your statements stay on this device</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card upload">
+      <div>
+        <h2>Add a bank statement</h2>
+        <p class="muted">Choose one or more PDF statements from your bank.</p>
+        <p id="status" role="status"></p>
+      </div>
+      <label class="button primary">Choose PDF<input type="file" id="file" class="visually-hidden" accept="application/pdf" multiple></label>
+    </section>
+
+    <section class="periodbar">
+      <label>Assessment period <select id="period"></select></label>
+      <label>Starts on day <input type="number" id="start-day" min="1" max="31" value="1"></label>
+    </section>
+
+    <section class="tiles" aria-label="Summary for this period">
+      <div class="card tile"><span>Business income</span><strong id="tile-income">–</strong></div>
+      <div class="card tile"><span>Business expenses</span><strong id="tile-expenses">–</strong></div>
+      <div class="card tile"><span>Profit or loss</span><strong id="tile-profit">–</strong></div>
+      <div class="card tile"><span>Still to sort</span><strong id="tile-unsorted">–</strong></div>
+    </section>
+
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" data-tab="transactions" aria-pressed="true">Transactions</button>
+      <button type="button" data-tab="rules" aria-pressed="false">Rules <span id="suggestion-count" class="count"></span></button>
+      <button type="button" data-tab="home" aria-pressed="false">Home settings</button>
+      <button type="button" data-tab="report" aria-pressed="false">Profit and loss</button>
+    </nav>
+
+    <section class="card" data-panel="transactions">
+      <div class="cardhead">
+        <h2>Transactions</h2>
+        <label><input type="checkbox" id="only-unsorted"> Show only unsorted</label>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Business or personal</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody id="transactions"></tbody>
+      </table></div>
+    </section>
+
+    <div data-panel="rules" hidden>
+      <section class="card">
+        <div class="cardhead">
+          <div>
+            <h2>Suggested rules</h2>
+            <p class="muted">Based on who you paid. Check each one, then add it.</p>
+          </div>
+          <button id="add-all" type="button" class="primary">Add all pre-filled</button>
+        </div>
+        <div class="scroll"><table>
+          <thead><tr><th>Payee</th><th class="num">Payments</th><th class="num">Total</th><th>Sort as</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+          <tbody id="suggestions"></tbody>
+        </table></div>
+      </section>
+
+      <section class="card">
+        <h2>Your rules</h2>
+        <p class="muted">Any payment whose description contains the text is sorted automatically. The first matching rule wins.</p>
+        <form id="rule-form">
+          <input id="rule-contains" placeholder="Description contains…" aria-label="Description contains" required>
+          <select id="rule-direction" aria-label="Direction"><option value="any">In or out</option><option value="out">Money out</option><option value="in">Money in</option></select>
+          <select id="rule-choice" aria-label="Sort as"></select>
+          <button class="primary">Add rule</button>
+        </form>
+        <ul id="rules"></ul>
+      </section>
+    </div>
+
+    <section class="card" data-panel="home" hidden>
+      <h2>Working from home</h2>
+      <p class="muted">Sort bills such as water, energy and council tax as "Household bill". Then choose one way to claim for using your home.</p>
+
+      <div class="methods">
+        <fieldset>
+          <legend><label><input type="radio" name="method" value="rooms"> Share of actual bills</label></legend>
+          <label>Rooms used for business <input type="number" id="rooms-used" min="0" step="1"></label>
+          <label>Rooms in the home <input type="number" id="rooms-total" min="1" step="1"></label>
+          <label>Business use of that room, % of the time <input type="number" id="time-percent" min="0" max="100"></label>
+        </fieldset>
+        <fieldset>
+          <legend><label><input type="radio" name="method" value="flat"> Flat rate</label></legend>
+          <label>Total hours worked at home this month <input type="number" id="hours" min="0"></label>
+          <p class="muted">Count the whole assessment period, not one week. For that month: 25 to 50 hours is £10, 51 to 100 hours is £18, over 100 hours is £26.</p>
+        </fieldset>
+      </div>
+
+      <div id="comparison" role="status"></div>
+
+      <h2>Phone and internet</h2>
+      <p class="muted">The flat rate does not cover these. Enter the part you use for business.</p>
+      <label>Business use, % <input type="number" id="phone-percent" min="0" max="100"></label>
+
+      <p class="note">Only claim the business part of a cost. For a mortgage, only interest can be considered. If Universal Credit helps with your rent, or you are unsure that splitting by rooms is accepted, ask your work coach.</p>
+    </section>
+
+    <section class="card" data-panel="report" hidden>
+      <div class="cardhead">
+        <h2>Profit and loss</h2>
+        <button id="export" type="button">Download CSV</button>
+      </div>
+      <div id="report"></div>
+    </section>
+
+    <footer><button id="clear" type="button" class="danger">Delete all data from this browser</button></footer>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
