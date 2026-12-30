@@ -71,8 +71,13 @@ export function suggestRules(transactions, rules, ignored = []) {
 export function classify(tx, rules) {
   if (tx.manual) return { ...tx.manual, source: "manual" };
   const rule = rules.find((r) => matches(r, tx));
-  if (rule) return { type: rule.type, category: rule.category, source: "rule" };
+  if (rule) return { type: rule.type, category: rule.category, percent: rule.percent, source: "rule" };
   return { type: "unsorted", category: "", source: "none" };
+}
+
+// The business part of a split payment, in pence. No percentage means all of it; the rest is personal.
+export function businessPart(amount, percent) {
+  return Math.sign(amount) * Math.round((Math.abs(amount) * (percent ?? 100)) / 100);
 }
 
 const iso = (d) => d.toISOString().slice(0, 10);
@@ -114,7 +119,7 @@ export function profitAndLoss(transactions, rules, period, home = {}) {
   let phone = 0;
   for (const tx of transactions) {
     if (tx.date < period.start || tx.date > period.end) continue;
-    const { type, category } = classify(tx, rules);
+    const { type, category, percent: share } = classify(tx, rules);
     if (type === "unsorted") report.unsorted += 1;
     if (type === "household") household -= tx.amount;
     if (type === "phone") phone -= tx.amount;
@@ -122,7 +127,7 @@ export function profitAndLoss(transactions, rules, period, home = {}) {
     // The category decides the side, so a refund reduces its expense rather than counting as income.
     const isIncome = INCOME_CATEGORIES.includes(category);
     const side = isIncome ? report.income : report.expenses;
-    const value = isIncome ? tx.amount : -tx.amount;
+    const value = (isIncome ? 1 : -1) * businessPart(tx.amount, share);
     side[category] = (side[category] || 0) + value;
     if (isIncome) report.totalIncome += value;
     else report.totalExpenses += value;

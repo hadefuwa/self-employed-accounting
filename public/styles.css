@@ -78,6 +78,13 @@ footer { text-align: center; padding-block: 1rem 2rem; }
 
 .scroll { position: relative; }
 
+.split { margin-top: 0.4rem; }
+.split small { display: block; }
+.split input { width: 5rem; }
+form label input { flex: 0 0 auto; }
+label.split { display: block; white-space: nowrap; }
+li span { margin-right: auto; }
+
 .switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 td .switch button { border: 0; border-radius: 0; }
 td .switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }

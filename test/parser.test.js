@@ -89,6 +89,16 @@ test("works out use of home by either method, and the phone share", () => {
   assert.deepEqual([24, 25, 50, 51, 100, 101].map(flatRate), [0, 1000, 1000, 1800, 1800, 2600]);
 });
 
+test("counts only the business part of a split payment", () => {
+  const list = [
+    { date: "2026-12-05", description: "FUEL", amount: -11909 },
+    { date: "2026-12-06", description: "SHOP", amount: -1001, manual: { type: "business", category: "Cost of goods", percent: 50 } },
+  ];
+  const rules = [{ contains: "fuel", direction: "out", type: "business", category: "Vehicle and travel", percent: 30 }];
+  const report = profitAndLoss(list, rules, { start: "2026-12-01", end: "2026-12-31" });
+  assert.deepEqual(report.expenses, { "Vehicle and travel": 3573, "Cost of goods": 501 });
+});
+
 test("loading the same statement twice adds nothing, and keeps identical payments", async () => {
   const rows = await read(columnLayout);
   const first = mergeStatement([], rows);

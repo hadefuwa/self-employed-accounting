@@ -1,6 +1,6 @@
 import * as pdfjs from "./vendor/pdf.min.mjs";
 import { parseStatement } from "./parser.js";
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, classify, periodFor, profitAndLoss, mergeStatement, suggestRules } from "./rules.js";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, classify, periodFor, profitAndLoss, mergeStatement, suggestRules, businessPart, merchantName } from "./rules.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
 
@@ -84,7 +84,8 @@ $("rule-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const contains = $("rule-contains").value.trim();
   if (!contains) return;
-  state.rules.push({ contains, direction: $("rule-direction").value, ...toChoice($("rule-choice").value) });
+  const choice = withShare(toChoice($("rule-choice").value), $("rule-percent").value);
+  state.rules.push({ contains, direction: $("rule-direction").value, ...choice });
   event.target.reset();
   save();
 });
@@ -113,7 +114,18 @@ function renderRules() {
     const remove = el("button", { type: "button", textContent: "Remove" });
     remove.onclick = () => { state.rules.splice(index, 1); save(); };
     const direction = { in: " (money in)", out: " (money out)" }[rule.direction] || "";
-    return el("li", {}, `"${rule.contains}"${direction} → ${{ personal: "Personal", household: "Household bill", phone: "Phone or internet bill" }[rule.type] || rule.category} `, remove);
+    const text = `"${rule.contains}"${direction} → ${{ personal: "Personal", household: "Household bill", phone: "Phone or internet bill" }[rule.type] || rule.category} `;
+    let split = "";
+    if (rule.type === "business") {
+      const percent = shareInput(rule.percent, `Business percentage for ${rule.contains}`);
+      percent.onchange = () => {
+        const { percent: _old, ...rest } = rule;
+        state.rules[index] = withShare(rest, percent.value);
+        save();
+      };
+      split = el("label", { className: "split" }, "Business ", percent, " %");
+    }
+    return el("li", {}, el("span", {}, text), split, remove);
   }));
 }
 
@@ -123,6 +135,18 @@ const toRule = ({ contains, direction }, choice) => ({ contains, direction, ...c
 const drafts = new Map();
 const draftFor = (s) => drafts.get(s.key) ?? (s.type ? `${s.type}|${s.category}` : "");
 const sideOf = (value) => (!value ? "" : value.startsWith("personal") ? "personal" : "business");
+
+const shares = new Map(); // business percentage typed against a suggestion
+
+// A rule choice with its split, if the choice is a business category and the share is below 100%.
+function withShare(choice, percent) {
+  const value = Math.round(Number(percent));
+  return choice.type === "business" && value >= 1 && value < 100 ? { ...choice, percent: value } : choice;
+}
+
+function shareInput(value, label) {
+  return el("input", { type: "number", min: 1, max: 100, value: value ?? 100, ariaLabel: label });
+}
 
 // The Business / Personal switch and the dropdown, whose options follow the switch.
 function suggestionPicker(s, add) {
@@ -156,11 +180,19 @@ function suggestionPicker(s, add) {
     } else select.replaceChildren(option("", "Pick business or personal"));
     select.disabled = side !== "business";
     select.value = draftFor(s);
-    add.disabled = !select.value;
+    changed();
   }
-  select.onchange = () => { drafts.set(s.key, select.value); add.disabled = !select.value; };
+  const percent = shareInput(shares.get(s.key), `Business percentage for ${s.contains}`);
+  percent.oninput = () => shares.set(s.key, percent.value);
+  const split = el("label", { className: "split" }, "Business ", percent, " %");
+  // Only a business category can be split; home bills have their own percentages.
+  function changed() {
+    add.disabled = !select.value;
+    split.hidden = !select.value.startsWith("business|");
+  }
+  select.onchange = () => { drafts.set(s.key, select.value); changed(); };
   show();
-  return { toggle, select };
+  return { toggle, select, split };
 }
 
 function renderSuggestions() {
@@ -173,8 +205,8 @@ function renderSuggestions() {
   }
   $("suggestions").replaceChildren(...suggestions.map((s) => {
     const add = el("button", { type: "button", textContent: "Add rule" });
-    const { toggle, select } = suggestionPicker(s, add);
-    add.onclick = () => { state.rules.push(toRule(s, toChoice(select.value))); save(); };
+    const { toggle, select, split } = suggestionPicker(s, add);
+    add.onclick = () => { state.rules.push(toRule(s, withShare(toChoice(select.value), shares.get(s.key)))); save(); };
     // "Add all" depends on what has been chosen in any row.
     for (const control of [toggle, select]) {
       for (const event of ["click", "change"]) control.addEventListener(event, () => { $("add-all").disabled = !suggestions.some(draftFor); });
@@ -186,16 +218,31 @@ function renderSuggestions() {
       el("td", { className: "num", textContent: s.count }),
       el("td", { className: "num", textContent: money(s.total) }),
       el("td", {}, toggle),
-      el("td", {}, select),
+      el("td", {}, select, split),
       el("td", { className: "actions" }, add, " ", ignore));
   }));
 }
 
 $("add-all").addEventListener("click", () => {
   const ready = suggestRules(state.transactions, state.rules, state.ignored).filter(draftFor);
-  state.rules.push(...ready.map((s) => toRule(s, toChoice(draftFor(s)))));
+  state.rules.push(...ready.map((s) => toRule(s, withShare(toChoice(draftFor(s)), shares.get(s.key)))));
   save();
 });
+
+// The percentage box under a split payment. 100% is all business, 0% is all personal.
+function splitControl(tx, result) {
+  const input = el("input", { type: "number", min: 0, max: 100, value: result.percent, ariaLabel: `Business percentage of ${tx.description}` });
+  input.onchange = () => {
+    if (input.value === "") return render();
+    const percent = Math.min(100, Math.max(0, Math.round(Number(input.value))));
+    if (percent === 0) tx.manual = { type: "personal", category: "" };
+    else tx.manual = { type: "business", category: result.category, percent };
+    save();
+  };
+  const business = businessPart(tx.amount, result.percent);
+  return el("div", { className: "split" }, el("label", {}, "Business ", input, " %"),
+    el("small", { textContent: `${money(business)} business, ${money(tx.amount - business)} personal` }));
+}
 
 function renderTransactions() {
   const only = $("only-unsorted").checked;
@@ -205,12 +252,25 @@ function renderTransactions() {
     if (only && result.type !== "unsorted") return [];
     const select = fillChoices(el("select", { ariaLabel: `Sort ${tx.description}` }), "Unsorted");
     select.value = result.type === "unsorted" ? "" : `${result.type}|${result.category}`;
-    select.onchange = () => { tx.manual = select.value ? toChoice(select.value) : null; save(); };
+    select.onchange = () => {
+      tx.manual = select.value ? toChoice(select.value) : null;
+      // Changing the category of a split payment keeps its percentage.
+      if (tx.manual?.type === "business" && result.percent) tx.manual.percent = result.percent;
+      save();
+    };
+    const split = el("button", { type: "button", textContent: "Split" });
+    split.onclick = () => {
+      const fallback = tx.amount > 0 ? "Other business income" : "Other expense";
+      tx.manual = { type: "business", category: result.type === "business" ? result.category : fallback, percent: 50 };
+      save();
+    };
     const rule = el("button", { type: "button", textContent: "Make rule" });
     rule.onclick = () => {
-      $("rule-contains").value = tx.description;
+      $("rule-contains").value = merchantName(tx.description) || tx.description;
       $("rule-direction").value = tx.amount < 0 ? "out" : "in";
       $("rule-choice").value = select.value;
+      $("rule-percent").value = result.percent ?? 100;
+      document.querySelector('[data-tab="rules"]').click();
       $("rule-contains").focus();
     };
     const flip = el("button", { type: "button", textContent: "Swap in/out" });
@@ -220,8 +280,9 @@ function renderTransactions() {
       el("td", { textContent: day(tx.date) }),
       el("td", { textContent: tx.description }),
       el("td", { className: tx.amount > 0 ? "num in" : "num", textContent: money(tx.amount) }),
-      el("td", {}, select, result.source === "rule" ? el("small", { textContent: " by rule" }) : ""),
-      el("td", { className: "actions" }, rule, " ", flip));
+      el("td", {}, select, result.source === "rule" ? el("small", { textContent: " by rule" }) : "",
+        result.type === "business" && result.percent && result.percent < 100 ? splitControl(tx, result) : ""),
+      el("td", { className: "actions" }, split, " ", rule, " ", flip));
   }));
 }
 
