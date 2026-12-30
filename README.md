@@ -19,3 +19,7 @@ A prototype for self-employed people who report monthly figures to Universal Cre
 - This is not tax or benefits advice.
 
 Never commit real bank statements. `.gitignore` excludes PDF and CSV files.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). The bundled PDF reader in `public/vendor` is [PDF.js](https://github.com/mozilla/pdf.js), licensed under Apache 2.0 (`public/vendor/pdfjs-LICENSE.txt`).
