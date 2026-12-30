@@ -1,6 +1,6 @@
 # Monthly profit and loss
 
-A prototype for self-employed people who report monthly figures to Universal Credit. It reads PDF bank statements in the browser, sorts payments with rules, and works out profit and loss for each assessment period. Statements are never uploaded.
+A prototype for self-employed people who want a simple monthly profit and loss. It reads PDF bank statements in the browser, sorts payments with rules, and works out profit and loss for each month, starting on any day you choose. Statements are never uploaded.
 
 ## Run it
 

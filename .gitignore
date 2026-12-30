@@ -3,6 +3,7 @@ node_modules/
 statements/
 *.pdf
 *.csv
+accounting-backup-*.json
 *.ofx
 .cloudflare/
 .claude/

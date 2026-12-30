@@ -11,7 +11,7 @@
     <div class="wrap">
       <div>
         <h1>Monthly profit and loss</h1>
-        <p>Sort your bank payments and get your figures for Universal Credit.</p>
+        <p>Sort your bank payments and see your business profit month by month.</p>
       </div>
       <span class="badge">Your statements stay on this device</span>
     </div>
@@ -28,28 +28,27 @@
     </section>
 
     <section class="periodbar">
-      <label>Assessment period <select id="period"></select></label>
+      <label>Month <select id="period"></select></label>
       <label>Starts on day <input type="number" id="start-day" min="1" max="31" value="1"></label>
     </section>
 
-    <section class="tiles" aria-label="Summary for this period">
-      <div class="card tile"><span>Business income</span><strong id="tile-income">–</strong></div>
-      <div class="card tile"><span>Business expenses</span><strong id="tile-expenses">–</strong></div>
-      <div class="card tile"><span>Profit or loss</span><strong id="tile-profit">–</strong></div>
-      <div class="card tile"><span>Still to sort</span><strong id="tile-unsorted">–</strong></div>
-    </section>
-
     <nav class="tabs" aria-label="Sections">
-      <button type="button" data-tab="transactions" aria-pressed="true">Transactions</button>
+      <button type="button" data-tab="dashboard" aria-pressed="true">Dashboard</button>
+      <button type="button" data-tab="transactions" aria-pressed="false">Transactions</button>
       <button type="button" data-tab="rules" aria-pressed="false">Rules <span id="suggestion-count" class="count"></span></button>
       <button type="button" data-tab="home" aria-pressed="false">Home settings</button>
       <button type="button" data-tab="report" aria-pressed="false">Profit and loss</button>
     </nav>
 
-    <section class="card" data-panel="transactions">
+    <div data-panel="dashboard" id="dashboard"></div>
+
+    <section class="card" data-panel="transactions" hidden>
       <div class="cardhead">
         <h2>Transactions</h2>
+        <span class="muted" id="hidden-count"></span>
+        <label><input type="checkbox" id="all-months"> Show all months</label>
         <label><input type="checkbox" id="only-unsorted"> Show only unsorted</label>
+        <button type="button" id="export-transactions">Download CSV</button>
       </div>
       <div class="scroll"><table>
         <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Business or personal</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
@@ -100,7 +99,7 @@
         <fieldset>
           <legend><label><input type="radio" name="method" value="flat"> Flat rate</label></legend>
           <label>Total hours worked at home this month <input type="number" id="hours" min="0"></label>
-          <p class="muted">Count the whole assessment period, not one week. For that month: 25 to 50 hours is £10, 51 to 100 hours is £18, over 100 hours is £26.</p>
+          <p class="muted">Count the whole month, not one week. For that month: 25 to 50 hours is £10, 51 to 100 hours is £18, over 100 hours is £26.</p>
         </fieldset>
       </div>
 
@@ -110,7 +109,7 @@
       <p class="muted">The flat rate does not cover these. Enter the part you use for business.</p>
       <label>Business use, % <input type="number" id="phone-percent" min="0" max="100"></label>
 
-      <p class="note">Only claim the business part of a cost. For a mortgage, only interest can be considered. If Universal Credit helps with your rent, or you are unsure that splitting by rooms is accepted, ask your work coach.</p>
+      <p class="note">Only claim the business part of a cost. For a mortgage, only interest can be considered. If you get help with your rent, or are unsure that splitting by rooms will be accepted, check with whoever you report your figures to.</p>
     </section>
 
     <section class="card" data-panel="report" hidden>
@@ -121,7 +120,12 @@
       <div id="report"></div>
     </section>
 
-    <footer><button id="clear" type="button" class="danger">Delete all data from this browser</button></footer>
+    <footer>
+      <p class="muted">Your work saves in this browser as you go. Keep a backup file in case the browser is cleared or you change device.</p>
+      <button id="backup" type="button">Save backup</button>
+      <label class="button">Restore backup<input type="file" id="restore" class="visually-hidden" accept="application/json,.json"></label>
+      <button id="clear" type="button" class="danger">Delete all data from this browser</button>
+    </footer>
   </main>
   <script type="module" src="app.js"></script>
 </body>

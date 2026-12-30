@@ -1,5 +1,7 @@
 import * as pdfjs from "./vendor/pdf.min.mjs";
 import { parseStatement } from "./parser.js";
+import { toCsv, transactionRows, monthlySummaries, latestBalance, toBackup, parseBackup } from "./data.js";
+import { renderDashboard } from "./dashboard.js";
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, classify, periodFor, profitAndLoss, mergeStatement, suggestRules, businessPart, merchantName } from "./rules.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
@@ -7,6 +9,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
 const KEY = "accounting-v1";
 const $ = (id) => document.getElementById(id);
 const state = { transactions: [], rules: [], startDay: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+let range = 1; // months the dashboard covers
 const money = (pence) => (pence / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" });
 const day = (date) => date.split("-").reverse().join("/");
 
@@ -98,7 +101,8 @@ for (const tab of document.querySelectorAll("[data-tab]")) {
 }
 
 $("only-unsorted").addEventListener("change", render);
-$("period").addEventListener("change", renderReport);
+$("period").addEventListener("change", refreshPeriod);
+$("all-months").addEventListener("change", renderTransactions);
 $("start-day").addEventListener("change", (event) => {
   state.startDay = Math.min(31, Math.max(1, Math.round(Number(event.target.value)) || 1));
   save();
@@ -246,7 +250,10 @@ function splitControl(tx, result) {
 
 function renderTransactions() {
   const only = $("only-unsorted").checked;
-  const rows = [...state.transactions].sort((a, b) => a.date.localeCompare(b.date));
+  const shown = visibleTransactions();
+  const hidden = state.transactions.length - shown.length;
+  $("hidden-count").textContent = hidden ? `${hidden} more in other months.` : "";
+  const rows = [...shown].sort((a, b) => a.date.localeCompare(b.date));
   $("transactions").replaceChildren(...rows.flatMap((tx) => {
     const result = classify(tx, state.rules);
     if (only && result.type !== "unsorted") return [];
@@ -345,10 +352,6 @@ function renderReport() {
   const report = selectedReport();
   renderHome(report);
   $("export").disabled = !report;
-  $("tile-income").textContent = report ? money(report.totalIncome) : "–";
-  $("tile-expenses").textContent = report ? money(report.totalExpenses) : "–";
-  $("tile-profit").textContent = report ? money(report.profit) : "–";
-  $("tile-unsorted").textContent = report ? report.unsorted : "–";
   if (!report) return $("report").replaceChildren("Add a statement to see your figures.");
   const line = (label, value, className = "") => el("tr", { className }, el("td", { textContent: label }), el("td", { className: "num", textContent: money(value) }));
   const table = el("table", { className: "report" },
@@ -361,6 +364,12 @@ function renderReport() {
   $("report").replaceChildren(warning, table);
 }
 
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  el("a", { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 $("export").addEventListener("click", () => {
   const report = selectedReport();
   const pounds = (p) => (p / 100).toFixed(2);
@@ -368,20 +377,61 @@ $("export").addEventListener("click", () => {
     ...Object.entries(report.income).map(([k, v]) => ["Income", k, pounds(v)]),
     ...Object.entries(report.expenses).map(([k, v]) => ["Expense", k, pounds(v)]),
     ["Total", "Income", pounds(report.totalIncome)], ["Total", "Expenses", pounds(report.totalExpenses)], ["Total", "Profit or loss", pounds(report.profit)]];
-  // Every cell is one of our own labels or figures, never statement text.
-  const csv = rows.map((r) => r.join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  el("a", { href: url, download: `profit-and-loss-${report.start}.csv` }).click();
-  URL.revokeObjectURL(url);
+  download(`profit-and-loss-${report.start}.csv`, toCsv(rows), "text/csv");
 });
+
+// The transactions on screen: the chosen month, or all of them.
+function visibleTransactions() {
+  const [start, end] = $("period").value.split("|");
+  if ($("all-months").checked || !start) return state.transactions;
+  return state.transactions.filter((t) => t.date >= start && t.date <= end);
+}
+
+$("export-transactions").addEventListener("click", () => {
+  const name = $("all-months").checked ? "all" : $("period").value.split("|")[0];
+  download(`transactions-${name}.csv`, toCsv(transactionRows(visibleTransactions(), state.rules)), "text/csv");
+});
+
+$("backup").addEventListener("click", () => {
+  download(`accounting-backup-${new Date().toISOString().slice(0, 10)}.json`, toBackup(state), "application/json");
+});
+
+$("restore").addEventListener("change", async (event) => {
+  const [file] = event.target.files;
+  event.target.value = "";
+  if (!file) return;
+  try {
+    const data = parseBackup(await file.text());
+    if (state.transactions.length + state.rules.length && !confirm("Replace everything in this browser with the backup?")) return;
+    localStorage.setItem(KEY, JSON.stringify(data));
+    location.reload();
+  } catch (error) {
+    $("status").textContent = `${file.name}: ${error.message}`;
+  }
+});
+
+function renderOverview() {
+  const months = monthlySummaries(state.transactions, state.rules, state.startDay, state.home);
+  renderDashboard($("dashboard"), {
+    months, selected: $("period").value.split("|")[0], range, balance: latestBalance(state.transactions), el, money, day,
+    choose: (month) => { $("period").value = `${month.start}|${month.end}`; refreshPeriod(); },
+    chooseRange: (value) => { range = value; renderOverview(); },
+  });
+}
+
+// Everything that follows the chosen month.
+function refreshPeriod() {
+  renderTransactions();
+  renderReport();
+  renderOverview();
+}
 
 function render() {
   $("start-day").value = state.startDay;
   renderRules();
   renderSuggestions();
-  renderTransactions();
   renderPeriods();
-  renderReport();
+  refreshPeriod();
 }
 
 render();

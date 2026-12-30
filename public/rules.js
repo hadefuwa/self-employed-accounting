@@ -1,4 +1,4 @@
-// Rules, assessment periods and profit and loss. Pure functions, no browser APIs.
+// Rules, monthly periods and profit and loss. Pure functions, no browser APIs.
 
 export const EXPENSE_CATEGORIES = [
   "Cost of goods", "Vehicle and travel", "Rent and utilities", "Telephone and internet", "Office and software",
@@ -82,7 +82,7 @@ export function businessPart(amount, percent) {
 
 const iso = (d) => d.toISOString().slice(0, 10);
 
-// Universal Credit assessment periods run monthly from a start day, e.g. 15th to 14th.
+// Periods run monthly from a chosen start day, e.g. 15th to 14th.
 export function periodFor(date, startDay) {
   const [y, m, d] = date.split("-").map(Number);
   const startIn = (year, month) => {
@@ -96,7 +96,7 @@ export function periodFor(date, startDay) {
   return { start: iso(start), end: iso(end) };
 }
 
-// Monthly flat rate, in pence, for hours of business work at home (HMRC; UC regulation 59(3)).
+// Monthly flat rate, in pence, for hours of business work at home (HMRC simplified expenses).
 export function flatRate(hours) {
   if (hours > 100) return 2600;
   if (hours > 50) return 1800;

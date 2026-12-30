@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { parseStatement } from "../public/parser.js";
 import { periodFor, profitAndLoss, mergeStatement, suggestRules, matches, flatRate } from "../public/rules.js";
+import { toCsv, transactionRows, monthlySummaries, latestBalance, toBackup, parseBackup } from "../public/data.js";
+import { combine } from "../public/dashboard.js";
 import { makePdf, columnLayout, signedLayout } from "./sample.js";
 
 async function read(layout) {
@@ -31,7 +33,7 @@ test("reads a signed amount column listed newest first", async () => {
   assert.deepEqual(rows.map((r) => r.check), [true, true, null]);
 });
 
-test("applies rules, assessment periods and refunds", async () => {
+test("applies rules, monthly periods and refunds", async () => {
   const rows = await read(columnLayout);
   rows.push({ date: "2026-11-10", description: "SHELL GARAGE REFUND", amount: 1000, balance: null });
   const rules = [
@@ -104,4 +106,30 @@ test("loading the same statement twice adds nothing, and keeps identical payment
   const first = mergeStatement([], rows);
   assert.equal(first.added, 5);
   assert.equal(mergeStatement(first.transactions, rows).added, 0);
+});
+
+test("exports, backs up and summarises months", () => {
+  const tx = (date, description, amount, balance, manual) => ({ date, description, amount, balance, manual });
+  const sales = { type: "business", category: "Sales" };
+  const list = [
+    tx("2026-10-02", "A", 1000, 1000, sales),
+    tx("2026-11-02", "=HYPERLINK(1)", 2000, null, sales),
+    tx("2026-12-02", "C", 3000, 6000, sales),
+    tx("2026-12-02", "D", -500, 5500),
+  ];
+  const months = monthlySummaries(list, [], 1, {});
+  assert.deepEqual(months.map((m) => [m.start, m.totalIncome, m.unsorted]), [["2026-12-01", 3000, 1], ["2026-11-01", 2000, 0], ["2026-10-01", 1000, 0]]);
+  assert.equal(combine(months, "2026-09-01", "2026-12-01").totalIncome, 6000);
+  assert.equal(combine(months, "2026-01-01", "2026-09-01"), null);
+  assert.deepEqual(latestBalance(list), { date: "2026-12-02", balance: 5500 });
+  assert.deepEqual(latestBalance([...list].reverse()), { date: "2026-12-02", balance: 5500 });
+
+  const csv = toCsv(transactionRows(list, []));
+  assert.ok(csv.includes(`"'=HYPERLINK(1)"`), "formulas are neutralised");
+  assert.ok(csv.includes(",-5.00,"), "negative figures stay numbers");
+
+  const state = { transactions: list, rules: [], startDay: 6 };
+  assert.equal(parseBackup(toBackup(state)).startDay, 6);
+  assert.throws(() => parseBackup("{}"), /not a backup/);
+  assert.throws(() => parseBackup("nonsense"), /not a backup/);
 });
