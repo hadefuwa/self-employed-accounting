@@ -42,7 +42,7 @@ const GUESSES = [
   ["out", /\b(tesco|sainsbury'?s?|asda|aldi|lidl|morrisons|co-?op)\b(?!.*(pfs|pump|petrol))/i, "personal", "", "Usually groceries"],
   ["out", /\bwater\b|council|metropoli|\benergy\b|electric|british gas|octopus/i, "household", "", "Looks like a household bill"],
   ["out", /virgin media|\bsmarty\b|vodafone|giffgaff|talktalk|\bplusnet\b/i, "phone", "", "Looks like phone or internet"],
-  ["out", /charity|oxfam|cancer research|red cross/i, "personal", "", "Usually personal spending"],
+  ["out", /charity|\brelief\b|oxfam|cancer research|red cross/i, "personal", "", "Usually personal spending"],
 ];
 
 // One suggestion for each payee that still has unsorted payments, clearest and most frequent first.

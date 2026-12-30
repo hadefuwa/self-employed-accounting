@@ -78,6 +78,13 @@ footer { text-align: center; padding-block: 1rem 2rem; }
 
 .scroll { position: relative; }
 
+.switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+td .switch button { border: 0; border-radius: 0; }
+td .switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.switch button:focus-visible { outline-offset: -3px; }
+select:disabled { opacity: 0.55; }
+#suggestions select { width: 15rem; }
+
 .methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin-block: 1rem; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 fieldset:has(input[type="radio"]:checked) { border-color: var(--accent); }

@@ -119,34 +119,81 @@ function renderRules() {
 
 const toRule = ({ contains, direction }, choice) => ({ contains, direction, ...choice });
 
+// Choices made in the suggestion list but not yet added, so they survive a redraw.
+const drafts = new Map();
+const draftFor = (s) => drafts.get(s.key) ?? (s.type ? `${s.type}|${s.category}` : "");
+const sideOf = (value) => (!value ? "" : value.startsWith("personal") ? "personal" : "business");
+
+// The Business / Personal switch and the dropdown, whose options follow the switch.
+function suggestionPicker(s, add) {
+  let side = sideOf(draftFor(s));
+  const select = el("select", { ariaLabel: `Sort ${s.contains} as` });
+  const option = (value, textContent) => el("option", { value, textContent });
+  const group = (label, type, list) => el("optgroup", { label }, ...list.map((c) => option(`${type}|${c}`, c)));
+  const toggle = el("div", { className: "switch", role: "group", ariaLabel: `${s.contains}: business or personal` });
+  const buttons = ["business", "personal"].map((name) => {
+    const button = el("button", { type: "button", textContent: name === "business" ? "Business" : "Personal" });
+    button.onclick = () => {
+      side = name;
+      drafts.set(s.key, name === "personal" ? "personal|" : "");
+      show();
+    };
+    return [name, button];
+  });
+  toggle.append(...buttons.map(([, button]) => button));
+
+  function show() {
+    for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === side));
+    if (side === "personal") select.replaceChildren(option("personal|", "Personal"));
+    else if (side === "business") {
+      select.replaceChildren(option("", "Choose a category…"));
+      if (s.direction === "in") select.append(group("Business income", "business", INCOME_CATEGORIES));
+      else {
+        select.append(el("optgroup", { label: "Shared home bills" },
+          option("household|", "Household bill"), option("phone|", "Phone or internet bill")),
+        group("Business expense", "business", EXPENSE_CATEGORIES));
+      }
+    } else select.replaceChildren(option("", "Pick business or personal"));
+    select.disabled = side !== "business";
+    select.value = draftFor(s);
+    add.disabled = !select.value;
+  }
+  select.onchange = () => { drafts.set(s.key, select.value); add.disabled = !select.value; };
+  show();
+  return { toggle, select };
+}
+
 function renderSuggestions() {
   const suggestions = suggestRules(state.transactions, state.rules, state.ignored);
-  $("add-all").disabled = !suggestions.some((s) => s.type);
+  $("add-all").disabled = !suggestions.some(draftFor);
   $("suggestion-count").textContent = suggestions.length || "";
   if (!suggestions.length) {
     const text = state.transactions.length ? "Nothing left to suggest." : "Add a statement to get suggestions.";
-    return $("suggestions").replaceChildren(el("tr", {}, el("td", { colSpan: 5, textContent: text })));
+    return $("suggestions").replaceChildren(el("tr", {}, el("td", { colSpan: 6, textContent: text })));
   }
   $("suggestions").replaceChildren(...suggestions.map((s) => {
-    const select = fillChoices(el("select", { ariaLabel: `Sort ${s.contains} as` }), "You choose…");
-    select.value = s.type ? `${s.type}|${s.category}` : "";
-    const add = el("button", { type: "button", textContent: "Add rule", disabled: !select.value });
+    const add = el("button", { type: "button", textContent: "Add rule" });
+    const { toggle, select } = suggestionPicker(s, add);
     add.onclick = () => { state.rules.push(toRule(s, toChoice(select.value))); save(); };
-    select.onchange = () => { add.disabled = !select.value; };
+    // "Add all" depends on what has been chosen in any row.
+    for (const control of [toggle, select]) {
+      for (const event of ["click", "change"]) control.addEventListener(event, () => { $("add-all").disabled = !suggestions.some(draftFor); });
+    }
     const ignore = el("button", { type: "button", textContent: "Ignore" });
     ignore.onclick = () => { state.ignored = [...(state.ignored || []), s.key]; save(); };
     return el("tr", {},
       el("td", {}, `${s.contains}${s.direction === "in" ? " (money in)" : ""}`, el("br"), el("small", { textContent: s.reason })),
       el("td", { className: "num", textContent: s.count }),
       el("td", { className: "num", textContent: money(s.total) }),
+      el("td", {}, toggle),
       el("td", {}, select),
       el("td", { className: "actions" }, add, " ", ignore));
   }));
 }
 
 $("add-all").addEventListener("click", () => {
-  const ready = suggestRules(state.transactions, state.rules, state.ignored).filter((s) => s.type);
-  state.rules.push(...ready.map((s) => toRule(s, { type: s.type, category: s.category })));
+  const ready = suggestRules(state.transactions, state.rules, state.ignored).filter(draftFor);
+  state.rules.push(...ready.map((s) => toRule(s, toChoice(draftFor(s)))));
   save();
 });
 
