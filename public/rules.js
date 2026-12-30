@@ -113,6 +113,19 @@ export function roomShare(bills, home) {
   return Math.max(0, Math.round((bills * used * percent(home.timePercent, 100)) / total));
 }
 
+// Whether a sorted payment is part of a figure on the dashboard.
+export function paymentIs({ type, category }, show, categories = []) {
+  if (show === "unsorted") return type === "unsorted";
+  const income = type === "business" && INCOME_CATEGORIES.includes(category);
+  const expense = type === "household" || type === "phone" || (type === "business" && !income);
+  if (show === "income") return income;
+  if (show === "expenses") return expense;
+  if (show === "counted") return income || expense;
+  return (type === "business" && categories.includes(category)) ||
+    (type === "household" && categories.includes("Use of home (share of bills)")) ||
+    (type === "phone" && categories.includes("Telephone and internet"));
+}
+
 export function profitAndLoss(transactions, rules, period, home = {}) {
   const report = { income: {}, expenses: {}, totalIncome: 0, totalExpenses: 0, profit: 0, unsorted: 0 };
   let household = 0;

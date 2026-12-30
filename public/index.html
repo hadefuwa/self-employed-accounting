@@ -50,6 +50,7 @@
         <label><input type="checkbox" id="only-unsorted"> Show only unsorted</label>
         <button type="button" id="export-transactions">Download CSV</button>
       </div>
+      <p id="filter" class="filter" hidden><span id="filter-label" role="status"></span> <button type="button" id="clear-filter">Show all</button></p>
       <div class="scroll"><table>
         <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Business or personal</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody id="transactions"></tbody>

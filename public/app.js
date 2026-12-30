@@ -2,7 +2,7 @@ import * as pdfjs from "./vendor/pdf.min.mjs";
 import { parseStatement } from "./parser.js";
 import { toCsv, transactionRows, monthlySummaries, latestBalance, toBackup, parseBackup } from "./data.js";
 import { renderDashboard } from "./dashboard.js";
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, classify, periodFor, profitAndLoss, mergeStatement, suggestRules, businessPart, merchantName } from "./rules.js";
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, classify, periodFor, profitAndLoss, mergeStatement, suggestRules, businessPart, merchantName, paymentIs } from "./rules.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
 
@@ -10,6 +10,7 @@ const KEY = "accounting-v1";
 const $ = (id) => document.getElementById(id);
 const state = { transactions: [], rules: [], startDay: 1, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
 let range = 1; // months the dashboard covers
+let filter = null; // the figure clicked on the dashboard, narrowing the list of payments
 const money = (pence) => (pence / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" });
 const day = (date) => date.split("-").reverse().join("/");
 
@@ -95,14 +96,15 @@ $("rule-form").addEventListener("submit", (event) => {
 
 for (const tab of document.querySelectorAll("[data-tab]")) {
   tab.addEventListener("click", () => {
+    if (filter) { filter = null; renderTransactions(); }
     for (const other of document.querySelectorAll("[data-tab]")) other.setAttribute("aria-pressed", String(other === tab));
     for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
   });
 }
 
-$("only-unsorted").addEventListener("change", render);
-$("period").addEventListener("change", refreshPeriod);
-$("all-months").addEventListener("change", renderTransactions);
+$("period").addEventListener("change", () => { filter = null; refreshPeriod(); });
+for (const id of ["all-months", "only-unsorted"]) $(id).addEventListener("change", () => { filter = null; renderTransactions(); });
+$("clear-filter").addEventListener("click", () => { filter = null; renderTransactions(); });
 $("start-day").addEventListener("change", (event) => {
   state.startDay = Math.min(31, Math.max(1, Math.round(Number(event.target.value)) || 1));
   save();
@@ -249,7 +251,13 @@ function splitControl(tx, result) {
 }
 
 function renderTransactions() {
-  const only = $("only-unsorted").checked;
+  const only = !filter && $("only-unsorted").checked;
+  $("filter").hidden = !filter;
+  if (filter) {
+    // Home bills are listed in full though only the business share is counted.
+    const shared = filter.show !== "unsorted" && visibleTransactions().some((tx) => ["household", "phone"].includes(classify(tx, state.rules).type));
+    $("filter-label").textContent = `Showing: ${filter.label}.${shared ? " Home and phone bills show in full; only your business share counts." : ""}`;
+  }
   const shown = visibleTransactions();
   const hidden = state.transactions.length - shown.length;
   $("hidden-count").textContent = hidden ? `${hidden} more in other months.` : "";
@@ -291,6 +299,7 @@ function renderTransactions() {
         result.type === "business" && result.percent && result.percent < 100 ? splitControl(tx, result) : ""),
       el("td", { className: "actions" }, split, " ", rule, " ", flip));
   }));
+  if (filter && !shown.length) $("transactions").replaceChildren(el("tr", {}, el("td", { colSpan: 5, textContent: "No payments make up this figure." })));
 }
 
 function renderPeriods() {
@@ -382,13 +391,16 @@ $("export").addEventListener("click", () => {
 
 // The transactions on screen: the chosen month, or all of them.
 function visibleTransactions() {
+  if (filter) {
+    return state.transactions.filter((t) => t.date >= filter.from && t.date <= filter.to && paymentIs(classify(t, state.rules), filter.show, filter.categories));
+  }
   const [start, end] = $("period").value.split("|");
   if ($("all-months").checked || !start) return state.transactions;
   return state.transactions.filter((t) => t.date >= start && t.date <= end);
 }
 
 $("export-transactions").addEventListener("click", () => {
-  const name = $("all-months").checked ? "all" : $("period").value.split("|")[0];
+  const name = filter ? "selected" : $("all-months").checked ? "all" : $("period").value.split("|")[0];
   download(`transactions-${name}.csv`, toCsv(transactionRows(visibleTransactions(), state.rules)), "text/csv");
 });
 
@@ -416,7 +428,21 @@ function renderOverview() {
     months, selected: $("period").value.split("|")[0], range, balance: latestBalance(state.transactions), el, money, day,
     choose: (month) => { $("period").value = `${month.start}|${month.end}`; refreshPeriod(); },
     chooseRange: (value) => { range = value; renderOverview(); },
+    open: openFigure,
   });
+}
+
+// Goes to what a dashboard figure is made of.
+function openFigure({ to, filter: next, all }) {
+  const tab = document.querySelector(`[data-tab="${to}"]`);
+  tab.click();
+  if (to === "transactions") {
+    $("all-months").checked = Boolean(all);
+    $("only-unsorted").checked = false;
+    filter = next ?? null;
+    renderTransactions();
+  }
+  tab.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 // Everything that follows the chosen month.

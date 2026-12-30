@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { parseStatement } from "../public/parser.js";
-import { periodFor, profitAndLoss, mergeStatement, suggestRules, matches, flatRate } from "../public/rules.js";
+import { periodFor, profitAndLoss, mergeStatement, suggestRules, matches, flatRate, paymentIs } from "../public/rules.js";
 import { toCsv, transactionRows, monthlySummaries, latestBalance, toBackup, parseBackup } from "../public/data.js";
 import { combine } from "../public/dashboard.js";
 import { makePdf, columnLayout, signedLayout } from "./sample.js";
@@ -132,4 +132,15 @@ test("exports, backs up and summarises months", () => {
   assert.equal(parseBackup(toBackup(state)).startDay, 6);
   assert.throws(() => parseBackup("{}"), /not a backup/);
   assert.throws(() => parseBackup("nonsense"), /not a backup/);
+});
+
+test("a dashboard figure lists the payments it is made of", () => {
+  const sale = { type: "business", category: "Sales" };
+  const post = { type: "business", category: "Postage" };
+  const water = { type: "household", category: "" };
+  assert.ok(paymentIs(sale, "income") && !paymentIs(sale, "expenses"));
+  assert.ok(paymentIs(post, "expenses") && paymentIs(water, "expenses") && !paymentIs(water, "income"));
+  assert.ok(paymentIs(water, "categories", ["Use of home (share of bills)"]));
+  assert.ok(paymentIs(post, "categories", ["Postage"]) && !paymentIs(sale, "categories", ["Postage"]));
+  assert.ok(paymentIs({ type: "unsorted", category: "" }, "unsorted") && !paymentIs({ type: "personal" }, "counted"));
 });

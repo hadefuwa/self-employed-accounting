@@ -101,6 +101,18 @@ tr.current { background: light-dark(#eaf1fd, #1f2d44); }
 footer p { margin-bottom: 0.75rem; }
 footer .button { display: inline-block; }
 
+/* Figures that open what they are made of. */
+button.link, td button.link { display: block; width: 100%; padding: 0; border: 0; border-radius: 4px; background: none; font: inherit; text-align: inherit; }
+h2 button.link:hover, .figure button.link:hover, td button.link:hover { color: var(--accent); text-decoration: underline; }
+.figure button.link, h2 button.link { width: auto; }
+.legend button.link { display: flex; align-items: center; gap: 0.5rem; }
+.legend button.link:hover span { text-decoration: underline; }
+.slice { cursor: pointer; }
+.clickable { cursor: pointer; }
+.card.clickable:hover { border-color: var(--accent); }
+tbody tr.clickable:hover { background: light-dark(#f2f6fe, #223047); }
+.filter { background: light-dark(#eaf1fd, #1f2d44); border-radius: 8px; padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
+
 .split { margin-top: 0.4rem; }
 .split small { display: block; }
 .split input { width: 5rem; }
