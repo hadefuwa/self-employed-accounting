@@ -97,6 +97,14 @@ footer { text-align: center; padding-block: 1rem 2rem; }
 .s3 { stroke: #8a5fd0; background: #8a5fd0; }
 .s4 { stroke: #8b96a5; background: #8b96a5; }
 .wide { overflow-x: auto; }
+.months { position: relative; display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.25rem; }
+.month { flex: 1 0 5.5rem; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; border-color: transparent; }
+.month svg { width: 3rem; height: 9rem; border-bottom: 1px solid var(--line); }
+.month[aria-pressed="true"] { border-color: var(--accent); background: light-dark(#eaf1fd, #1f2d44); font-weight: 600; }
+.key { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-bottom: 0.5rem; font-size: 0.85rem; }
+.key i { width: 0.7rem; height: 0.7rem; border-radius: 2px; }
+.s-income { background: var(--good); }
+.s-spend { background: var(--accent); }
 tr.current { background: light-dark(#eaf1fd, #1f2d44); }
 footer p { margin-bottom: 0.75rem; }
 footer .button { display: inline-block; }

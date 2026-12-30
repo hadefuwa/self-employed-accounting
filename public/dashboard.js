@@ -59,6 +59,46 @@ export function combine(months, after, upTo) {
   return total;
 }
 
+// Every calendar month from the first statement to the last, at least six, so gaps show as gaps.
+export function chartSlots(months) {
+  if (!months.length) return [];
+  const index = (start) => Number(start.slice(0, 4)) * 12 + Number(start.slice(5, 7)) - 1;
+  const found = new Map(months.map((m) => [index(m.start), m]));
+  const last = Math.max(...found.keys());
+  const first = Math.min(last - 5, ...found.keys());
+  return Array.from({ length: last - first + 1 }, (_, i) => {
+    const at = first + i;
+    const label = new Date(Date.UTC(Math.floor(at / 12), at % 12, 1)).toLocaleDateString("en-GB", { month: "short", year: "2-digit", timeZone: "UTC" });
+    return { label, month: found.get(at) ?? null };
+  });
+}
+
+// One pair of bars per month. Choosing a pair selects that month.
+function monthChart({ months, selected, el, money, day, choose }) {
+  const max = Math.max(1, ...months.flatMap((m) => [m.totalIncome, m.totalExpenses]));
+  const column = (x, value, className) => {
+    const height = Math.max(0, (value / max) * 100);
+    return svg("rect", { x, y: 100 - height, width: 9, height, class: className });
+  };
+  const columns = chartSlots(months).map(({ label, month }) => {
+    const bars = svg("svg", { viewBox: "0 0 20 100", preserveAspectRatio: "none", "aria-hidden": "true" },
+      ...(month ? [column(0, month.totalIncome, "income"), column(11, month.totalExpenses, "spend")] : []));
+    const summary = month
+      ? `${day(month.start)} to ${day(month.end)}: income ${money(month.totalIncome)}, expenses ${money(month.totalExpenses)}, profit or loss ${money(month.profit)}`
+      : `${label}: no statement`;
+    const button = el("button", { type: "button", className: "month", title: summary, ariaLabel: summary, disabled: !month },
+      bars, el("span", { textContent: label }), el("small", { textContent: month ? money(month.profit) : "No data" }));
+    if (month) {
+      button.setAttribute("aria-pressed", String(month.start === selected));
+      button.onclick = () => choose(month);
+    }
+    return button;
+  });
+  const key = el("p", { className: "key muted" }, el("i", { className: "s-income" }), "Income", el("i", { className: "s-spend" }), "Expenses",
+    "  The figure under each month is its profit or loss. Choose a month to open it.");
+  return [key, el("div", { className: "months" }, ...columns)];
+}
+
 export function renderDashboard(root, { months, selected, range, balance, el, money, day, choose, chooseRange, open }) {
   const month = months.find((m) => m.start === selected);
   if (!month) return root.replaceChildren(el("div", { className: "card" }, "Add a bank statement to see your dashboard."));
@@ -141,5 +181,10 @@ export function renderDashboard(root, { months, selected, range, balance, el, mo
   const head = el("tr", {}, ...["Month", "Income", "Expenses", "Profit or loss", "To sort"].map((t, i) => el("th", { textContent: t, className: i ? "num" : "" })));
   const history = card("Month by month", null, el("div", { className: "wide" }, el("table", {}, el("thead", {}, head), el("tbody", {}, ...rows))));
 
-  root.replaceChildren(el("label", { className: "range" }, "Show ", picker), el("div", { className: "dash" }, profit, expenses, account), history);
+  const graph = card("Income and expenses by month", null, ...monthChart({ months, selected, el, money, day, choose }));
+  root.replaceChildren(el("label", { className: "range" }, "Show ", picker), graph, el("div", { className: "dash" }, profit, expenses, account), history);
+  // With many months the chart scrolls; keep the chosen one in view.
+  const strip = graph.querySelector(".months");
+  const chosen = strip.querySelector('[aria-pressed="true"]');
+  if (chosen) strip.scrollLeft = chosen.offsetLeft - strip.clientWidth / 2;
 }

@@ -4,7 +4,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { parseStatement } from "../public/parser.js";
 import { periodFor, profitAndLoss, mergeStatement, suggestRules, matches, flatRate, paymentIs } from "../public/rules.js";
 import { toCsv, transactionRows, monthlySummaries, latestBalance, toBackup, parseBackup } from "../public/data.js";
-import { combine } from "../public/dashboard.js";
+import { combine, chartSlots } from "../public/dashboard.js";
 import { makePdf, columnLayout, signedLayout } from "./sample.js";
 
 async function read(layout) {
@@ -121,6 +121,9 @@ test("exports, backs up and summarises months", () => {
   assert.deepEqual(months.map((m) => [m.start, m.totalIncome, m.unsorted]), [["2026-12-01", 3000, 1], ["2026-11-01", 2000, 0], ["2026-10-01", 1000, 0]]);
   assert.equal(combine(months, "2026-09-01", "2026-12-01").totalIncome, 6000);
   assert.equal(combine(months, "2026-01-01", "2026-09-01"), null);
+  const slots = chartSlots(months);
+  assert.deepEqual(slots.map((s) => s.month?.start ?? null), [null, null, null, "2026-10-01", "2026-11-01", "2026-12-01"]);
+  assert.equal(chartSlots([{ start: "2025-01-15" }, { start: "2026-03-15" }]).length, 15);
   assert.deepEqual(latestBalance(list), { date: "2026-12-02", balance: 5500 });
   assert.deepEqual(latestBalance([...list].reverse()), { date: "2026-12-02", balance: 5500 });
 
